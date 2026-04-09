@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>ClimaAlert — Live Severity Map</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <style>
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    :root{
+      --bg:#080a0f;--bg2:#0f1117;--bg3:#161922;
+      --line:#ffffff10;--line2:#ffffff1a;
+      --text:#e8eaf0;--muted:#6b7280;--dim:#2e3340;
+      --cyan:#00d4ff;--green:#39d98a;--red:#ff4757;
+      --s1:#39d98a;--s2:#a8e063;--s3:#ffd166;--s4:#ff9f43;--s5:#ff4757;
+      --radius:6px;
+    }
+    html,body{height:100%;overflow:hidden;}
+    body{font-family:'IBM Plex Sans',sans-serif;background:var(--bg);color:var(--text);display:flex;flex-direction:column;}
+
+    /* NAV */
+    nav{flex-shrink:0;height:56px;background:rgba(8,10,15,0.96);backdrop-filter:blur(16px);border-bottom:1px solid var(--line2);display:flex;align-items:center;justify-content:space-between;padding:0 1.5rem;z-index:1000;}
+    .nav-logo{font-family:'Bebas Neue',sans-serif;font-size:24px;letter-spacing:2px;color:var(--text);}
+    .nav-logo em{color:var(--cyan);font-style:normal;}
+    .nav-right{display:flex;align-items:center;gap:.75rem;}
+    .pill{display:flex;align-items:center;gap:5px;font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--muted);background:var(--bg2);border:1px solid var(--line2);border-radius:99px;padding:4px 10px;}
+    .pill .dot{width:5px;height:5px;border-radius:50%;background:var(--green);animation:blink 2s infinite;}
+    @keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+    .btn-report{font-family:'IBM Plex Mono',monospace;font-size:11px;font-weight:500;background:var(--cyan);color:#000;border:none;border-radius:var(--radius);padding:7px 16px;cursor:pointer;letter-spacing:.5px;transition:all .15s;}
+    .btn-report:hover{background:#fff;}
+
+    /* MAP */
+    #map{flex:1;z-index:1;}
+
+    /* LEGEND */
+    .legend{
+      position:absolute;bottom:2rem;left:1rem;z-index:500;
+      background:rgba(8,10,15,0.92);
+      border:1px solid var(--line2);
+      border-radius:var(--radius);
+      padding:.75rem 1rem;
+      backdrop-filter:blur(12px);
+    }
+    .legend-title{font-family:'IBM Plex Mono',monospace;font-size:9px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin-bottom:.5rem;}
+    .legend-row{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted);margin-bottom:4px;}
+    .legend-row:last-child{margin-bottom:0;}
+    .legend-dot{width:12px;height:12px;border-radius:50%;flex-shrink:0;}
+
+    /* STATS BAR */
+    .stats-bar{
+      position:absolute;top:72px;left:50%;transform:translateX(-50%);
+      z-index:500;
+      display:flex;gap:1px;
+      background:var(--line2);
+      border:1px solid var(--line2);
+      border-radius:var(--radius);
+      overflow:hidden;
+      backdrop-filter:blur(12px);
+    }
+    .stat-cell{background:rgba(8,10,15,0.9);padding:.5rem 1.1rem;text-align:center;}
+    .stat-val{font-family:'Bebas Neue',sans-serif;font-size:22px;color:var(--cyan);line-height:1;}
+    .stat-lbl{font-family:'IBM Plex Mono',monospace;font-size:8px;letter-spacing:1.5px;text-transform:uppercase;color:var(--dim);}
+
+    /* FORM OVERLAY */
+    .overlay{position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,.75);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;padding:1rem;}
+    .overlay.open{display:flex;}
+    .panel{background:var(--bg2);border:1px solid var(--line2);border-radius:12px;width:100%;max-width:480px;overflow:hidden;animation:pop .2s ease;}
+    @keyframes pop{from{opacity:0;transform:scale(.95)}to{opacity:1;transform:scale(1)}}
+    .panel-head{padding:1.25rem 1.5rem;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;}
+    .panel-title{font-family:'Bebas Neue',sans-serif;font-size:24px;letter-spacing:1px;}
+    .btn-x{background:var(--bg3);border:1px solid var(--line2);border-radius:50%;width:30px;height:30px;color:var(--muted);cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;transition:all .15s;}
+    .btn-x:hover{color:var(--text);}
+    .panel-body{padding:1.25rem 1.5rem;display:grid;gap:14px;}
+    .field label{display:block;font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin-bottom:6px;}
+    .field input,.field select,.field textarea{width:100%;background:var(--bg3);border:1px solid var(--line2);border-radius:var(--radius);padding:10px 12px;color:var(--text);font-family:'IBM Plex Sans',sans-serif;font-size:14px;outline:none;transition:border-color .15s;}
+    .field input::placeholder,.field textarea::placeholder{color:var(--dim);}
+    .field input:focus,.field select:focus,.field textarea:focus{border-color:var(--cyan);}
+    .field select option{background:var(--bg2);}
+    .field textarea{height:70px;resize:vertical;}
+
+    /* SEVERITY PICKER */
+    .sev-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;}
+    .sev-btn{
+      border:2px solid transparent;
+      border-radius:var(--radius);
+      padding:10px 4px;
+      cursor:pointer;
+      text-align:center;
+      transition:all .15s;
+      background:var(--bg3);
+    }
+    .sev-btn .num{font-family:'Bebas Neue',sans-serif;font-size:22px;line-height:1;}
+    .sev-btn .lbl{font-size:9px;color:var(--muted);margin-top:2px;line-height:1.2;}
+    .sev-btn[data-s="1"]{--c:#39d98a}
+    .sev-btn[data-s="2"]{--c:#a8e063}
+    .sev-btn[data-s="3"]{--c:#ffd166}
+    .sev-btn[data-s="4"]{--c:#ff9f43}
+    .sev-btn[data-s="5"]{--c:#ff4757}
+    .sev-btn .num{color:var(--c);}
+    .sev-btn.selected{border-color:var(--c);background:color-mix(in srgb, var(--c) 12%, var(--bg3));}
+    .sev-btn:hover{border-color:var(--c);}
+
+    /* DURATION */
+    .dur-row{display:flex;align-items:center;gap:10px;}
+    .dur-row input[type=range]{flex:1;accent-color:var(--cyan);}
+    .dur-val{font-family:'IBM Plex Mono',monospace;font-size:13px;color:var(--cyan);min-width:52px;text-align:right;}
+
+    .panel-foot{padding:0 1.5rem 1.5rem;display:flex;align-items:center;justify-content:space-between;}
+    .form-msg{font-size:12px;color:var(--muted);}
+    .form-msg.err{color:var(--red);}
+    .form-msg.ok{color:var(--green);}
+    .btn-submit{font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:500;background:var(--cyan);color:#000;border:none;border-radius:var(--radius);padding:10px 24px;cursor:pointer;transition:all .15s;}
+    .btn-submit:hover{background:#fff;}
+    .btn-submit:disabled{opacity:.4;cursor:not-allowed;}
+
+    /* POPUP customization */
+    .leaflet-popup-content-wrapper{background:var(--bg2);border:1px solid var(--line2);border-radius:var(--radius);box-shadow:0 8px 32px rgba(0,0,0,.5);color:var(--text);padding:0;}
+    .leaflet-popup-content{margin:0;padding:1rem;min-width:200px;}
+    .leaflet-popup-tip{background:var(--bg2);}
+    .popup-sev{font-family:'Bebas Neue',sans-serif;font-size:32px;line-height:1;}
+    .popup-cat{font-family:'IBM Plex Mono',monospace;font-size:9px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin-bottom:6px;}
+    .popup-title{font-size:14px;font-weight:500;margin-bottom:4px;}
+    .popup-note{font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.5;}
+    .popup-meta{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--dim);}
+    .popup-expires{font-family:'IBM Plex Mono',monospace;font-size:10px;margin-top:6px;padding-top:6px;border-top:1px solid var(--line);}
+
+    @media(max-width:600px){
+      .stats-bar{top:auto;bottom:7rem;left:1rem;transform:none;}
+      .legend{bottom:auto;top:72px;}
+    }
+  </style>
+</head>
+<body>
+
+<nav>
+  <div class="nav-logo">Clima<em>Alert</em></div>
+  <div class="nav-right">
+    <div class="pill"><span class="dot"></span>LIVE</div>
+    <button class="btn-report" onclick="openForm()">+ FILE REPORT</button>
+  </div>
+</nav>
+
+<div id="map"></div>
+
+<div class="legend">
+  <div class="legend-title">Severity</div>
+  <div class="legend-row"><div class="legend-dot" style="background:#39d98a"></div>1 — Minimal</div>
+  <div class="legend-row"><div class="legend-dot" style="background:#a8e063"></div>2 — Minor</div>
+  <div class="legend-row"><div class="legend-dot" style="background:#ffd166"></div>3 — Moderate</div>
+  <div class="legend-row"><div class="legend-dot" style="background:#ff9f43"></div>4 — Severe</div>
+  <div class="legend-row"><div class="legend-dot" style="background:#ff4757"></div>5 — Extreme</div>
+</div>
+
+<div class="stats-bar">
+  <div class="stat-cell"><div class="stat-val" id="sTotal">0</div><div class="stat-lbl">Active</div></div>
+  <div class="stat-cell"><div class="stat-val" id="sAvg">—</div><div class="stat-lbl">Avg Sev</div></div>
+  <div class="stat-cell"><div class="stat-val" id="sCritical">0</div><div class="stat-lbl">Critical</div></div>
+</div>
+
+<!-- FORM -->
+<div class="overlay" id="overlay" onclick="bgClick(event)">
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">FILE A REPORT</div>
+      <button class="btn-x" onclick="closeForm()">✕</button>
+    </div>
+    <div class="panel-body">
+      <div class="field">
+        <label>US Zipcode</label>
+        <input type="text" id="fZip" placeholder="e.g. 80202" maxlength="5" inputmode="numeric"/>
+      </div>
+      <div class="field">
+        <label>Weather type</label>
+        <select id="fCat">
+          <option value="Storm">⛈ Storm</option>
+          <option value="Snow">❄️ Snow / Ice</option>
+          <option value="Rain">🌧 Heavy Rain</option>
+          <option value="Heat">🌡 Extreme Heat</option>
+          <option value="Fog">🌫 Dense Fog</option>
+          <option value="Flood">🌊 Flooding</option>
+          <option value="Wind">💨 High Winds</option>
+          <option value="Other">🌤 Other</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Severity (1 = minimal, 5 = extreme)</label>
+        <div class="sev-grid" id="sevGrid">
+          <button class="sev-btn" data-s="1" onclick="setSev(1)"><div class="num">1</div><div class="lbl">Minimal</div></button>
+          <button class="sev-btn" data-s="2" onclick="setSev(2)"><div class="num">2</div><div class="lbl">Minor</div></button>
+          <button class="sev-btn" data-s="3" onclick="setSev(3)"><div class="num">3</div><div class="lbl">Moderate</div></button>
+          <button class="sev-btn" data-s="4" onclick="setSev(4)"><div class="num">4</div><div class="lbl">Severe</div></button>
+          <button class="sev-btn" data-s="5" onclick="setSev(5)"><div class="num">5</div><div class="lbl">Extreme</div></button>
+        </div>
+      </div>
+      <div class="field">
+        <label>How long will conditions last?</label>
+        <div class="dur-row">
+          <input type="range" id="fDur" min="1" max="48" value="3" step="1" oninput="updateDur()"/>
+          <span class="dur-val" id="durVal">3 hrs</span>
+        </div>
+      </div>
+      <div class="field">
+        <label>Notes (optional)</label>
+        <textarea id="fNote" placeholder="Road closures, visibility, flooding depth..."></textarea>
+      </div>
+      <div class="field">
+        <label>Your name (optional)</label>
+        <input type="text" id="fName" placeholder="Anonymous"/>
+      </div>
+    </div>
+    <div class="panel-foot">
+      <span class="form-msg" id="formMsg"></span>
+      <button class="btn-submit" id="submitBtn" onclick="submitReport()">SUBMIT</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  const sevColors={1:'#39d98a',2:'#a8e063',3:'#ffd166',4:'#ff9f43',5:'#ff4757'};
+  const sevLabels={1:'Minimal',2:'Minor',3:'Moderate',4:'Severe',5:'Extreme'};
+  const emojis={Storm:'⛈',Snow:'❄️',Rain:'🌧',Heat:'🌡',Fog:'🌫',Flood:'🌊',Wind:'💨',Other:'🌤'};
+  let selectedSev=null, markers=[], reports=[];
+
+  // MAP SETUP — dark tile
+  const map = L.map('map',{zoomControl:true}).setView([39.5,-98.35],4);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{
+    attribution:'&copy; OpenStreetMap &copy; CARTO',
+    maxZoom:19
+  }).addTo(map);
+
+  function makeIcon(sev){
+    const color=sevColors[sev]||'#fff';
+    const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="36" height="44" viewBox="0 0 36 44">
+      <filter id="glow"><feGaussianBlur stdDeviation="2" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      <path d="M18 2C10.3 2 4 8.3 4 16c0 10 14 26 14 26S32 26 32 16C32 8.3 25.7 2 18 2z" fill="${color}" filter="url(#glow)" opacity="0.9"/>
+      <text x="18" y="20" text-anchor="middle" dominant-baseline="middle" font-family="'Bebas Neue',sans-serif" font-size="14" fill="#000" font-weight="bold">${sev}</text>
+    </svg>`;
+    return L.divIcon({
+      html:svg,className:'',iconSize:[36,44],iconAnchor:[18,44],popupAnchor:[0,-44]
+    });
+  }
+
+  function timeLeft(expiresAt){
+    const ms=expiresAt-Date.now();
+    if(ms<=0)return'Expired';
+    const h=Math.floor(ms/3600000);
+    const m=Math.floor((ms%3600000)/60000);
+    if(h>0)return`${h}h ${m}m remaining`;
+    return`${m}m remaining`;
+  }
+
+  function addMarker(r){
+    const marker=L.marker([r.lat,r.lng],{icon:makeIcon(r.severity)}).addTo(map);
+    const color=sevColors[r.severity];
+    marker.bindPopup(`
+      <div>
+        <div class="popup-cat">${emojis[r.category]||'🌤'} ${r.category}</div>
+        <div class="popup-sev" style="color:${color}">${r.severity}</div>
+        <div class="popup-title" style="color:${color}">${sevLabels[r.severity]} conditions</div>
+        ${r.note?`<div class="popup-note">${esc(r.note)}</div>`:''}
+        <div class="popup-meta">📍 ${esc(r.zipcode)}${r.reporter?` · ${esc(r.reporter)}`:''}
+        <br/>${new Date(r.createdAt).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</div>
+        <div class="popup-expires" style="color:${color}">⏱ ${timeLeft(r.expiresAt)}</div>
+      </div>
+    `);
+
+    // Pulse circle for high severity
+    if(r.severity>=4){
+      L.circle([r.lat,r.lng],{
+        radius:30000,color,fillColor:color,fillOpacity:0.08,weight:1,opacity:0.3
+      }).addTo(map);
+    }
+
+    markers.push(marker);
+    return marker;
+  }
+
+  function updateStats(){
+    document.getElementById('sTotal').textContent=reports.length;
+    if(reports.length){
+      const avg=(reports.reduce((a,r)=>a+r.severity,0)/reports.length).toFixed(1);
+      document.getElementById('sAvg').textContent=avg;
+    } else {
+      document.getElementById('sAvg').textContent='—';
+    }
+    document.getElementById('sCritical').textContent=reports.filter(r=>r.severity>=4).length;
+  }
+
+  async function loadReports(){
+    try{
+      const res=await fetch('/api/reports');
+      const data=await res.json();
+      // Clear old markers
+      markers.forEach(m=>map.removeLayer(m));
+      markers=[];
+      map.eachLayer(l=>{if(l instanceof L.Circle)map.removeLayer(l);});
+      reports=data;
+      reports.forEach(addMarker);
+      updateStats();
+    }catch(e){console.error(e);}
+  }
+
+  // ── FORM ──
+  function openForm(){document.getElementById('overlay').classList.add('open');document.body.style.overflow='hidden';}
+  function closeForm(){document.getElementById('overlay').classList.remove('open');document.body.style.overflow='';}
+  function bgClick(e){if(e.target===document.getElementById('overlay'))closeForm();}
+
+  function setSev(n){
+    selectedSev=n;
+    document.querySelectorAll('.sev-btn').forEach(b=>b.classList.toggle('selected',parseInt(b.dataset.s)===n));
+  }
+
+  function updateDur(){
+    const v=document.getElementById('fDur').value;
+    document.getElementById('durVal').textContent=v==1?'1 hr':`${v} hrs`;
+  }
+
+  function setMsg(msg,type=''){const el=document.getElementById('formMsg');el.textContent=msg;el.className='form-msg '+(type==='err'?'err':type==='ok'?'ok':'');}
+
+  function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+
+  async function submitReport(){
+    const zip=document.getElementById('fZip').value.trim();
+    const cat=document.getElementById('fCat').value;
+    const dur=document.getElementById('fDur').value;
+    const note=document.getElementById('fNote').value.trim();
+    const name=document.getElementById('fName').value.trim()||'Anonymous';
+
+    if(!/^\d{5}$/.test(zip)){setMsg('Enter a valid 5-digit US zipcode.','err');return;}
+    if(!selectedSev){setMsg('Please select a severity level.','err');return;}
+
+    const btn=document.getElementById('submitBtn');
+    btn.disabled=true;setMsg('Locating zipcode...','');
+
+    try{
+      // Geocode zip using free nominatim
+      const geo=await fetch(`https://nominatim.openstreetmap.org/search?postalcode=${zip}&country=US&format=json&limit=1`);
+      const geoData=await geo.json();
+      if(!geoData.length){setMsg('Zipcode not found. Try another.','err');btn.disabled=false;return;}
+
+      const lat=parseFloat(geoData[0].lat);
+      const lng=parseFloat(geoData[0].lon);
+
+      setMsg('Filing report...','');
+      const res=await fetch('/api/reports',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({zipcode:zip,lat,lng,severity:selectedSev,category:cat,duration:dur,note,reporter:name})
+      });
+
+      if(res.status===429){
+        const err=await res.json();
+        setMsg(err.error,'err');btn.disabled=false;return;
+      }
+      if(!res.ok)throw new Error();
+
+      const saved=await res.json();
+      reports.unshift(saved);
+      addMarker(saved);
+      updateStats();
+      map.flyTo([lat,lng],10,{duration:1.5});
+
+      setMsg('Report filed!','ok');
+      setTimeout(()=>{closeForm();setMsg('');},1200);
+
+      // Reset form
+      document.getElementById('fZip').value='';
+      document.getElementById('fNote').value='';
+      document.getElementById('fName').value='';
+      document.getElementById('fDur').value=3;
+      updateDur();
+      setSev(null);
+      selectedSev=null;
+      document.querySelectorAll('.sev-btn').forEach(b=>b.classList.remove('selected'));
+    }catch(e){
+      setMsg('Failed — please try again.','err');
+    }
+    btn.disabled=false;
+  }
+
+  loadReports();
+  setInterval(loadReports,60000);
+</script>
+</body>
+</html>
